@@ -117,19 +117,27 @@ export class AudioContextHost {
     this.setState('unlocking');
     const ctx = this.touch();
 
-    this._unlocking = (async () => {
+    const unlocking = (async () => {
       try {
         if (ctx.state === 'suspended') await ctx.resume();
         this.setState('live');
       } catch (e) {
         this.setState('cold');
         throw e;
-      } finally {
-        this._unlocking = null;
       }
     })();
+    // Cleared once it settles, never before it is stored. A context that is
+    // already running (created in a gesture, or where autoplay is allowed)
+    // resolves without an await, so a `finally` inside the async function ran
+    // before this assignment and left a settled promise here: every later
+    // unlock() and resume() returned it and did nothing.
+    this._unlocking = unlocking;
+    const settle = () => {
+      if (this._unlocking === unlocking) this._unlocking = null;
+    };
+    unlocking.then(settle, settle);
 
-    return this._unlocking;
+    return unlocking;
   }
 
   /** Sample-accurate "now" in seconds. */
