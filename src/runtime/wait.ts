@@ -51,6 +51,9 @@ export function waitAudio(ctx: AudioContext, seconds: number, until?: Promise<un
  * that case falls back to the wall clock rather than never firing. A closed
  * context's clock will never advance again, so a wait on one fires instead of
  * hanging forever.
+ *
+ * A context suspended mid-wait arms no timer until it runs again: its clock
+ * shows the same time left on every check, so polling it only wakes the page.
  */
 export function afterAudio(ctx: AudioContext, seconds: number, fn: () => void): () => void {
   const target = Math.max(0, seconds);
@@ -61,17 +64,32 @@ export function afterAudio(ctx: AudioContext, seconds: number, fn: () => void): 
 
   const deadline = ctx.currentTime + target;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let parked = false;
   let cancelled = false;
+  const unpark = () => {
+    if (!parked) return;
+    parked = false;
+    ctx.removeEventListener('statechange', check);
+  };
   const check = () => {
     timer = null;
+    unpark();
     if (cancelled) return;
     const remaining = deadline - ctx.currentTime;
     if (remaining <= 0 || ctx.state === 'closed') {
       fn();
       return;
     }
-    // Re-arm. A suspended context stalls the clock, so the wait stalls with
-    // the audio instead of running ahead of it.
+    if (ctx.state !== 'running') {
+      // A suspended context stalls the clock, so the wait stalls with the
+      // audio instead of running ahead of it. It used to re-arm here too, for
+      // a time left that a stopped clock never shortens: a wait stopped a few
+      // ms short re-armed at the browser's 4 ms clamp, about 250 wake-ups a
+      // second in a hidden tab. Only a state change can move the clock again.
+      parked = true;
+      ctx.addEventListener('statechange', check);
+      return;
+    }
     timer = setTimeout(check, Math.min(remaining * 1000, POLL_CEILING_MS));
   };
   timer = setTimeout(check, target * 1000);
@@ -79,5 +97,6 @@ export function afterAudio(ctx: AudioContext, seconds: number, fn: () => void): 
     cancelled = true;
     if (timer != null) clearTimeout(timer);
     timer = null;
+    unpark();
   };
 }
