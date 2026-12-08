@@ -302,7 +302,11 @@ class FakeAudioContext {
     }
     this.state = s;
     if (s === 'running') this._runningSince = Date.now();
-    for (const l of this._stateListeners) l();
+    // Dispatch to a copy, as the DOM does: a listener that removes itself
+    // while it runs made a live loop skip the one after it, and one that adds
+    // itself back would have run twice. A listener removed before its turn is
+    // not called.
+    for (const l of [...this._stateListeners]) if (this._stateListeners.includes(l)) l();
   }
 
   get currentTime() {

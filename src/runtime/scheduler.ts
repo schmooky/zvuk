@@ -36,6 +36,8 @@ export class Scheduler {
   /** Cancelled-but-still-queued task count, for compaction. */
   private cancelled = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  /** The context whose next state change re-arms the timer, while its clock is stopped. */
+  private parkedOn: AudioContext | null = null;
   private unsubscribe: (() => void) | null = null;
 
   constructor(
@@ -92,12 +94,31 @@ export class Scheduler {
       clearTimeout(this.timer);
       this.timer = null;
     }
+    this.unpark();
     const next = this.tasks.find((t) => !t.cancelled);
     if (!next) return;
 
     const now = this.host.now;
     const delayMs = Math.max(0, (next.audioTime - now) * 1000);
+    const ctx = this.host.peek();
+    if (delayMs > 0 && ctx && ctx.state !== 'running') {
+      // Nothing comes due on a stopped clock. A timer here found nothing due
+      // and re-armed for the same delay, as often as the browser allows when
+      // the next task was a few ms away. Wait for the context to run again.
+      this.parkedOn = ctx;
+      ctx.addEventListener('statechange', this.onClockState);
+      return;
+    }
     this.timer = setTimeout(() => this.tick(), delayMs);
+  }
+
+  private onClockState = (): void => {
+    this.rearmTimer();
+  };
+
+  private unpark(): void {
+    this.parkedOn?.removeEventListener('statechange', this.onClockState);
+    this.parkedOn = null;
   }
 
   private tick(): void {
@@ -140,6 +161,7 @@ export class Scheduler {
   dispose(): void {
     if (this.timer != null) clearTimeout(this.timer);
     this.timer = null;
+    this.unpark();
     if (this.unsubscribe) {
       this.unsubscribe();
       this.unsubscribe = null;
