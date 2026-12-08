@@ -1,5 +1,55 @@
 # @schmooky/zvuk
 
+## 2.0.1
+
+### Patch Changes
+
+- [#102](https://github.com/schmooky/zvuk/pull/102) [`3062790`](https://github.com/schmooky/zvuk/commit/306279086f76e8ce2a52c56b90f4757d5ab9fd6f) Thanks [@caglarenes](https://github.com/caglarenes)! - Fix a context that starts in a hidden tab playing until the tab is shown and
+  hidden again.
+
+  `autoPauseOnHidden` suspends the context on `visibilitychange`, and that event
+  fires only when the tab changes. A tab opened in the background, where the
+  browser allows autoplay, starts its context without ever being seen, so nothing
+  paused it: sound played in a tab the player had not looked at, until they
+  showed it and hid it again.
+
+  The context is now paused on the way in, as a hide would pause it: when it is
+  created running, when the browser starts it on its own after creating it
+  suspended, and again when `unlock()` resumes it. The tab's return resumes it as
+  before. With `autoPauseOnHidden: false` nothing changes.
+
+- [#106](https://github.com/schmooky/zvuk/pull/106) [`d226b18`](https://github.com/schmooky/zvuk/commit/d226b181f77a1f20e3bf76ea3eb154805b1f7f3f) Thanks [@caglarenes](https://github.com/caglarenes)! - Stop polling a suspended context's clock.
+
+  Every fade, the stop fade of a voice or a music, a voice's scheduled start
+  and region end, and the music's beat, intro and outro timers wait on the
+  audio clock through one internal wait. While the context was suspended, that wait kept re-arming a
+  timer for the time left, which a stopped clock never shortens. A wait stopped
+  a few milliseconds short re-armed at the browser's 4 ms clamp: about 250
+  wake-ups a second in a hidden tab, for as long as the browser left the tab's
+  timers unthrottled. The `setTimeout` scheduler behind `scheduleAt` did the same
+  for a task due shortly after the stop.
+
+  Neither arms a timer now while the context is not running. Each picks up on
+  the context's next state change: it checks the clock again once the context
+  runs, keeps waiting through an iOS interruption, and a close still ends the
+  wait as before.
+
+- [#104](https://github.com/schmooky/zvuk/pull/104) [`c9d7be0`](https://github.com/schmooky/zvuk/commit/c9d7be01f0f1f72bf8d6786846ff3bb2f02eab3e) Thanks [@caglarenes](https://github.com/caglarenes)! - Fix `resume()` and `unlock()` doing nothing after the first `unlock()` found
+  the context already running.
+
+  `unlock()` kept its in-flight promise in a field and cleared it in a `finally`
+  inside the async function that produced it. When the context is already
+  running, as Chromium creates one inside a user gesture and as any browser does
+  where autoplay is allowed, that function has nothing to await, so its
+  `finally` ran before the promise was stored and the field kept a settled
+  promise. Every later `unlock()` and `resume()` returned it without touching the
+  context: `resume()` after `suspend()` left the engine silent, and so did an
+  `unlock()` after the OS had suspended the context.
+
+  The field is now cleared when the promise settles, after it has been stored.
+  The test fake starts its context suspended, which hid this; the new specs start
+  one running.
+
 ## 2.0.0
 
 ### Major Changes
