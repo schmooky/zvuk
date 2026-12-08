@@ -12,5 +12,6 @@ paused it: sound played in a tab the player had not looked at, until they
 showed it and hid it again.
 
 The context is now paused on the way in, as a hide would pause it: when it is
-created, and again when `unlock()` resumes it. The tab's return resumes it as
+created running, when the browser starts it on its own after creating it
+suspended, and again when `unlock()` resumes it. The tab's return resumes it as
 before. With `autoPauseOnHidden: false` nothing changes.

@@ -237,8 +237,15 @@ export class AudioContextHost {
       return;
     }
 
-    if (state === 'running' && this._state !== 'live') {
-      this.setState('live');
+    if (state === 'running') {
+      const unlocking = this._state === 'unlocking';
+      if (this._state !== 'live') this.setState('live');
+      // Per spec a context is created 'suspended' and the browser starts it on
+      // a later task when autoplay is allowed, with no unlock() involved. In a
+      // tab that is still hidden, that start has to be paused like the rest.
+      // An unlock() in flight pauses once its resume lands, after it sets
+      // 'live'; pausing here too would let that 'live' land on a paused context.
+      if (!unlocking) void this.pauseIfHidden(ctx);
     }
   };
 }
