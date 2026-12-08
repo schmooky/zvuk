@@ -71,6 +71,7 @@ export class AudioContextHost {
       this._ctx = new Ctor(opts);
       this.attachVisibilityHandler();
       this.attachStateChangeHandler(this._ctx);
+      void this.pauseIfHidden(this._ctx);
     }
     return this._ctx;
   }
@@ -121,6 +122,7 @@ export class AudioContextHost {
       try {
         if (ctx.state === 'suspended') await ctx.resume();
         this.setState('live');
+        await this.pauseIfHidden(ctx);
       } catch (e) {
         this.setState('cold');
         throw e;
@@ -178,6 +180,16 @@ export class AudioContextHost {
     document.addEventListener('visibilitychange', this.handleVisibility);
   }
 
+  // The visibility handler only hears a tab change. A context that starts in
+  // a tab nobody has looked at yet (a background tab where autoplay is
+  // allowed) would play unseen until the tab was shown and hidden again, so
+  // it is paused here as a hide would pause it, and the tab's return resumes it.
+  private async pauseIfHidden(ctx: AudioContext): Promise<void> {
+    if (this.opts.autoPauseOnHidden === false) return;
+    if (typeof document === 'undefined' || document.visibilityState !== 'hidden') return;
+    if (ctx.state === 'running') await ctx.suspend().catch(() => void 0);
+  }
+
   private handleVisibility = (): void => {
     if (!this._ctx || this._state === 'closed') return;
     const visible = document.visibilityState === 'visible';
@@ -233,8 +245,15 @@ export class AudioContextHost {
       return;
     }
 
-    if (state === 'running' && this._state !== 'live') {
-      this.setState('live');
+    if (state === 'running') {
+      const unlocking = this._state === 'unlocking';
+      if (this._state !== 'live') this.setState('live');
+      // Per spec a context is created 'suspended' and the browser starts it on
+      // a later task when autoplay is allowed, with no unlock() involved. In a
+      // tab that is still hidden, that start has to be paused like the rest.
+      // An unlock() in flight pauses once its resume lands, after it sets
+      // 'live'; pausing here too would let that 'live' land on a paused context.
+      if (!unlocking) void this.pauseIfHidden(ctx);
     }
   };
 }

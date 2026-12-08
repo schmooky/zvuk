@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEngine, type TickSource } from '../src/index';
 
+type Ctor = new (opts?: AudioContextOptions) => AudioContext;
+type StatefulCtx = AudioContext & {
+  _setState: (s: 'suspended' | 'running' | 'closed' | 'interrupted') => void;
+};
+
 describe('TickSource injection', () => {
   it('subscribes lazily — only when a task is scheduled', async () => {
     let subscribed = 0;
@@ -149,5 +154,77 @@ describe('autoPauseOnHidden', () => {
     await engine.unlock();
     expect(visibilityListeners.length).toBe(0);
     await engine.close();
+  });
+
+  describe('in a tab that starts hidden', () => {
+    // A background tab where autoplay is allowed: the context starts without
+    // the tab ever having been seen, so no visibilitychange has fired yet.
+    let visibility: DocumentVisibilityState = 'hidden';
+
+    beforeEach(() => {
+      visibility = 'hidden';
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
+    });
+
+    afterEach(() => {
+      delete (document as { visibilityState?: unknown }).visibilityState;
+    });
+
+    it('keeps the context suspended until the tab shows', async () => {
+      const engine = createEngine({ buses: { sfx: {} } });
+      await engine.unlock();
+      expect(engine.context.state).toBe('suspended');
+      expect(engine.state).toBe('suspended');
+
+      visibility = 'visible';
+      document.dispatchEvent(new Event('visibilitychange'));
+      await new Promise((r) => setTimeout(r, 250));
+      expect(engine.context.state).toBe('running');
+      expect(engine.state).toBe('live');
+      await engine.close();
+    });
+
+    // Per spec a context is created 'suspended' and the browser moves it to
+    // 'running' on a later task, with a statechange, when autoplay is allowed.
+    // Nothing calls unlock() on that path: loading a sound creates the context.
+    it('pauses a context the browser starts after creating it', async () => {
+      const engine = createEngine({ buses: { sfx: {} } });
+      const ctx = engine.context as StatefulCtx;
+      expect(ctx.state).toBe('suspended');
+
+      ctx._setState('running');
+      await Promise.resolve();
+      expect(ctx.state).toBe('suspended');
+      await engine.close();
+    });
+
+    // Chromium creates the context already 'running', with no statechange.
+    it('pauses a context created running', async () => {
+      const g = globalThis as unknown as { AudioContext: Ctor };
+      const Fake = g.AudioContext;
+      g.AudioContext = class extends Fake {
+        constructor(opts?: AudioContextOptions) {
+          super(opts);
+          (this as unknown as { state: string }).state = 'running';
+        }
+      };
+      try {
+        const engine = createEngine({ buses: { sfx: {} } });
+        const ctx = engine.context;
+        await Promise.resolve();
+        expect(ctx.state).toBe('suspended');
+        await engine.close();
+      } finally {
+        g.AudioContext = Fake;
+      }
+    });
+
+    it('leaves it running when autoPauseOnHidden: false', async () => {
+      const engine = createEngine({ buses: { sfx: {} }, autoPauseOnHidden: false });
+      await engine.unlock();
+      expect(engine.context.state).toBe('running');
+      expect(engine.state).toBe('live');
+      await engine.close();
+    });
   });
 });
