@@ -269,6 +269,12 @@ Pushing any non-`main` branch, or running `release.yml` via `workflow_dispatch`,
 
 ## Credits
 
+### Contributors
+
+- [Enes Çağlar (@caglarenes)](https://github.com/caglarenes): the 2.0.1 runtime fixes. A context started in a hidden tab is now paused ([#102](https://github.com/schmooky/zvuk/pull/102)), `unlock()` no longer gets stuck after a running start ([#104](https://github.com/schmooky/zvuk/pull/104)), and a suspended clock no longer wakes the page with timers ([#106](https://github.com/schmooky/zvuk/pull/106)).
+
+### Demo audio
+
 Demo audio lives under [`docs/public/audio/`](https://github.com/schmooky/zvuk/tree/main/docs/public/audio) and backs the interactive demos on the documentation site. None of it ships in the npm package. Sources, licences and the normalisation applied are recorded in [`docs/public/audio/CREDITS.md`](docs/public/audio/CREDITS.md).
 
 ## License
